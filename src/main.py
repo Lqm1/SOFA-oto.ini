@@ -3,6 +3,8 @@ import re
 import sys
 import tomllib
 import warnings
+from dataclasses import dataclass
+from typing import Protocol, cast
 
 import click
 import lightning as pl
@@ -13,11 +15,31 @@ import utaupy
 SOURCE_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.append(str(SOURCE_DIR / "SOFA"))
 
-from g2p import PyOpenJTalkG2P
 from modules.AP_detector import LoudnessSpectralcentroidAPDetector
 from modules.task.forced_alignment import LitForcedAlignmentTask
 from modules.utils.export_tool import Exporter
 from modules.utils.post_processing import post_processing
+
+from g2p import PyOpenJTalkG2P
+
+
+@dataclass(frozen=True, slots=True)
+class AlignedPhone:
+    start: float
+    end: float
+    symbol: str
+
+
+class OtoEntry(Protocol):
+    """The fields accepted by utaupy's Oto serializer."""
+
+    filename: str
+    alias: str
+    offset: float
+    overlap: float
+    preutterance: float
+    consonant: float
+    cutoff: float
 
 
 def split_kana_combinations(s):
@@ -80,7 +102,9 @@ def main(voicebank_dir_str: str):
     dataset = grapheme_to_phoneme.get_dataset(voicebank_wav_files)
     for wav_path, ph_seq, _, _ in dataset:
         if not any(phone != "SP" for phone in ph_seq):
-            raise click.ClickException(f"No phonemes in {wav_path.with_suffix('.lab')}.")
+            raise click.ClickException(
+                f"No phonemes in {wav_path.with_suffix('.lab')}."
+            )
 
     torch.set_grad_enabled(False)
 
@@ -118,9 +142,15 @@ def main(voicebank_dir_str: str):
                     ),
                     encoding="utf-8",
                 )
-                phonemes: list[utaupy.label.Phoneme] = [
-                    phoneme for phoneme in label if phoneme.symbol not in ["SP", "AP"]
-                ]
+                phonemes: list[AlignedPhone] = []
+                for phoneme in label:
+                    start, end, symbol = phoneme.start, phoneme.end, phoneme.symbol
+                    if start is None or end is None or symbol is None:
+                        raise click.ClickException(
+                            f"Incomplete phone label for {wav_path}."
+                        )
+                    if symbol not in {"SP", "AP"}:
+                        phonemes.append(AlignedPhone(start, end, symbol))
                 aligned_graphemes = []
                 index = 0
                 previous_phone = None
@@ -142,224 +172,46 @@ def main(voicebank_dir_str: str):
                     warnings.warn(f"Word and phone labels do not match for {wav_path}.")
                     pbar.update(1)
                     continue
-                time_order_ratio = 10 ** (-4)
-                aliases = []
-                for grapheme, phoneme_like_grapheme, previous_phone in aligned_graphemes:
-                    if len(phoneme_like_grapheme) == 1:
-                        alias = (
-                            f"- {grapheme}"
-                            if previous_phone is None
-                            else f"{previous_phone.symbol.lower()} {grapheme}"
-                        )
-                        if alias in aliases:
-                            if duplicate_alias_numbering:
-                                if (
-                                    not aliases.count(alias) + 1
-                                    > duplicate_alias_numbering_limit
-                                ):
-                                    alias += str(aliases.count(alias) + 1)
-                        aliases.append(alias)
-                        if suffix:
-                            alias += suffix
-                        oto = utaupy.otoini.Oto()
-                        oto.filename = wav_path.stem + ".wav"
-                        oto.alias = alias
-                        oto.offset = (
-                            phoneme_like_grapheme[0].start * time_order_ratio
-                            if previous_phone is None
-                            else (
-                                phoneme_like_grapheme[0].start
-                                - (
-                                    previous_phone.end
-                                    - previous_phone.start
-                                )
-                                * 0.2
-                            )
-                            * time_order_ratio
-                        )
-                        oto.overlap = (
-                            0.0
-                            if previous_phone is None
-                            else (
-                                phoneme_like_grapheme[0].start * time_order_ratio
-                                - oto.offset
-                            )
-                            / 3
-                        )
-                        oto.preutterance = (
-                            0.0
-                            if previous_phone is None
-                            else phoneme_like_grapheme[0].start * time_order_ratio
-                            - oto.offset
-                        )
-                        oto.consonant = (
-                            phoneme_like_grapheme[0].start * time_order_ratio
-                            - oto.offset
-                        ) + (
-                            (
-                                (
-                                    (
-                                        phoneme_like_grapheme[0].end * time_order_ratio
-                                        - oto.offset
-                                    )
-                                    * 0.8
-                                )
-                                - (
-                                    phoneme_like_grapheme[0].start * time_order_ratio
-                                    - oto.offset
-                                )
-                            )
-                            * 0.2
-                        )
-                        oto.cutoff = (
-                            -(
-                                phoneme_like_grapheme[0].end * time_order_ratio
-                                - oto.offset
-                            )
-                            * 0.8
-                        )
-                    elif len(phoneme_like_grapheme) == 2:
-                        alias = (
-                            f"- {grapheme}"
-                            if previous_phone is None
-                            else f"{previous_phone.symbol.lower()} {grapheme}"
-                        )
-                        if alias in aliases:
-                            if duplicate_alias_numbering:
-                                if (
-                                    not aliases.count(alias) + 1
-                                    > duplicate_alias_numbering_limit
-                                ):
-                                    alias += str(aliases.count(alias) + 1)
-                        aliases.append(alias)
-                        if suffix:
-                            alias += suffix
-                        oto = utaupy.otoini.Oto()
-                        oto.filename = wav_path.stem + ".wav"
-                        oto.alias = alias
-                        oto.offset = (
-                            phoneme_like_grapheme[0].start * time_order_ratio
-                            if previous_phone is None
-                            else (
-                                phoneme_like_grapheme[0].start
-                                - (
-                                    previous_phone.end
-                                    - previous_phone.start
-                                )
-                                * 0.2
-                            )
-                            * time_order_ratio
-                        )
-                        oto.overlap = (
-                            0.0
-                            if previous_phone is None
-                            else (
-                                phoneme_like_grapheme[1].start * time_order_ratio
-                                - oto.offset
-                            )
-                            / 3
-                        )
-                        oto.preutterance = (
-                            phoneme_like_grapheme[1].start * time_order_ratio
-                            - oto.offset
-                        )
-                        oto.consonant = (
-                            phoneme_like_grapheme[1].start * time_order_ratio
-                            - oto.offset
-                        ) + (
-                            (
-                                (
-                                    (
-                                        phoneme_like_grapheme[1].end * time_order_ratio
-                                        - oto.offset
-                                    )
-                                    * 0.8
-                                )
-                                - (
-                                    phoneme_like_grapheme[1].start * time_order_ratio
-                                    - oto.offset
-                                )
-                            )
-                            * 0.2
-                        )
-                        oto.cutoff = (
-                            -(
-                                phoneme_like_grapheme[1].end * time_order_ratio
-                                - oto.offset
-                            )
-                            * 0.8
-                        )
-                    else:
-                        alias = (
-                            f"- {grapheme}"
-                            if previous_phone is None
-                            else f"{previous_phone.symbol.lower()} {grapheme}"
-                        )
-                        if alias in aliases:
-                            if duplicate_alias_numbering:
-                                if (
-                                    not aliases.count(alias) + 1
-                                    > duplicate_alias_numbering_limit
-                                ):
-                                    alias += str(aliases.count(alias) + 1)
-                        aliases.append(alias)
-                        if suffix:
-                            alias += suffix
-                        oto = utaupy.otoini.Oto()
-                        oto.filename = wav_path.stem + ".wav"
-                        oto.alias = alias
-                        oto.offset = (
-                            phoneme_like_grapheme[0].start * time_order_ratio
-                            if previous_phone is None
-                            else (
-                                phoneme_like_grapheme[0].start
-                                - (
-                                    previous_phone.end
-                                    - previous_phone.start
-                                )
-                                * 0.2
-                            )
-                            * time_order_ratio
-                        )
-                        oto.overlap = (
-                            0.0
-                            if previous_phone is None
-                            else (
-                                phoneme_like_grapheme[1].start * time_order_ratio
-                                - oto.offset
-                            )
-                            / 3
-                        )
-                        oto.preutterance = (
-                            phoneme_like_grapheme[1].start * time_order_ratio
-                            - oto.offset
-                        )
-                        oto.consonant = (
-                            phoneme_like_grapheme[1].start * time_order_ratio
-                            - oto.offset
-                        ) + (
-                            (
-                                (
-                                    (
-                                        phoneme_like_grapheme[-1].end * time_order_ratio
-                                        - oto.offset
-                                    )
-                                    * 0.8
-                                )
-                                - (
-                                    phoneme_like_grapheme[1].start * time_order_ratio
-                                    - oto.offset
-                                )
-                            )
-                            * 0.2
-                        )
-                        oto.cutoff = (
-                            -(
-                                phoneme_like_grapheme[-1].end * time_order_ratio
-                                - oto.offset
-                            )
-                            * 0.8
-                        )
+                htk_to_ms = 1e-4
+                aliases: list[str] = []
+                for grapheme, phones, previous_phone in aligned_graphemes:
+                    first_phone = phones[0]
+                    anchor_phone = phones[1] if len(phones) > 1 else first_phone
+                    last_phone = phones[-1]
+
+                    alias_prefix = (
+                        "-" if previous_phone is None else previous_phone.symbol.lower()
+                    )
+                    alias = f"{alias_prefix} {grapheme}"
+                    alias_count = aliases.count(alias)
+                    if (
+                        duplicate_alias_numbering
+                        and 0 < alias_count < duplicate_alias_numbering_limit
+                    ):
+                        alias += str(alias_count + 1)
+                    aliases.append(alias)
+
+                    offset = first_phone.start * htk_to_ms
+                    if previous_phone is not None:
+                        previous_duration = previous_phone.end - previous_phone.start
+                        offset = (
+                            first_phone.start - previous_duration * 0.2
+                        ) * htk_to_ms
+                    anchor = anchor_phone.start * htk_to_ms - offset
+                    usable_length = (last_phone.end * htk_to_ms - offset) * 0.8
+
+                    oto = utaupy.otoini.Oto()
+                    # utaupy initializes these fields with integer zeros and serializes floats.
+                    entry = cast("OtoEntry", oto)
+                    entry.filename = wav_path.stem + ".wav"
+                    entry.alias = alias + suffix
+                    entry.offset = offset
+                    entry.overlap = anchor / 3 if previous_phone is not None else 0.0
+                    entry.preutterance = (
+                        0.0 if previous_phone is None and len(phones) == 1 else anchor
+                    )
+                    entry.consonant = anchor + (usable_length - anchor) * 0.2
+                    entry.cutoff = -usable_length
                     otoini.append(oto)
                 pbar.update(1)
         otoini.write(str(voicebank_dir / "oto-SOFAEstimation.ini"))

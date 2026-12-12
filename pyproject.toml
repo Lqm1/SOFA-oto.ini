@@ -14,8 +14,24 @@ dependencies = [
     "utaupy",
 ]
 
+[dependency-groups]
+dev = [
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
+]
+
 [tool.uv]
 required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
 
 [tool.uv.sources]
 sofa-oto-ini-sofa-runtime = { path = "src/sofa-runtime", package = false }
+
+[tool.ruff]
+extend-exclude = ["src/SOFA"]
+force-exclude = true
+
+[tool.ty.environment]
+extra-paths = ["src/SOFA"]
+
+[tool.ty.src]
+exclude = ["src/SOFA"]

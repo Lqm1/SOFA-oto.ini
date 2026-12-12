@@ -84,7 +84,7 @@ winget install --id astral-sh.uv --exact
 2. Install the dependencies pinned by [uv.lock](uv.lock).
 
    ```powershell
-   uv sync --locked
+   uv sync --locked --no-dev
    ```
 
 3. Place a trained checkpoint that supports Japanese phonemes at `src/ckpt/step.100000.ckpt`.
@@ -94,7 +94,7 @@ winget install --id astral-sh.uv --exact
 From the repository root, pass the path to the UTAU voicebank directory to `uv run`.
 
 ```powershell
-uv run --locked src/main.py "path to voicebank directory"
+uv run --locked --no-dev src/main.py "path to voicebank directory"
 ```
 
 During execution, the following phases will be processed:
@@ -121,6 +121,17 @@ The command prompts for VCV oto.ini generation, an alias suffix, and duplicate a
 ## Contributing
 
 Bug reports, feature requests, and pull requests are welcome. Please use [Issues](https://github.com/Lqm1/SOFA-oto.ini/issues) for discussions.
+
+From the repository root, install the development dependencies and run Ruff's lint and format checks and ty's type checks.
+
+```powershell
+uv sync --locked
+uv run --locked ruff check
+uv run --locked ruff format --check
+uv run --locked ty check
+```
+
+Run `uv run --locked ruff format` to apply formatting. The checks cover this repository's code.
 
 Declare the app's direct dependencies in [pyproject.toml](pyproject.toml) and SOFA's inference dependencies in [src/sofa-runtime/pyproject.toml](src/sofa-runtime/pyproject.toml). To refresh the dependency resolution, run `uv lock --upgrade`, then verify the result with `uv sync --locked`.
 
