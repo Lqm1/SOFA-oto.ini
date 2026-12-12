@@ -1,6 +1,6 @@
 # SOFA Oto.ini
 
-[![Python Version](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/release/python-3111/)
+[![Python Version](https://img.shields.io/badge/python-3.14-blue.svg)](https://docs.python.org/3.14/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 **SOFA Oto.ini** is a tool that automates the generation of `oto.ini` files by extracting graphemes from UTAU voicebanks, performing g2p conversion using PyOpenJTalk, and estimating labels with the SOFA module.
@@ -48,78 +48,67 @@ Directory structure:
     ├── README_EN.md
     ├── LICENSE
     ├── pyproject.toml
-    ├── requirements.txt
     ├── uv.lock
-    ├── .python-version
     └── src/
         ├── g2p.py
         ├── main.py
         ├── SOFA/
+        ├── sofa-runtime/
+        │   └── pyproject.toml
         └── ckpt/
             └── .gitkeep
 ```
 
 ## Prerequisites
 
-- **OS:** Windows  
-- **Python:** 3.11 (below 3.12; 3.11 is recommended)  
-- **Dependencies:**  
-  Required packages are listed in [pyproject.toml](pyproject.toml).
+- **OS** Windows x64
+- **uv** Required. uv manages Python 3.14 and the virtual environment. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+- **Git** Used to clone the repository and its SOFA submodule.
+- **FFmpeg** Extract a [Windows shared build](https://www.gyan.dev/ffmpeg/builds/#release-builds) and add its `bin` directory containing `avcodec-*.dll` to `PATH`. TorchCodec uses it to read WAV files.
 
 ## Installation
 
-1. **Clone the repository**
-   It is recommended to clone with submodules. Use the following commands:
+If you need to install uv, run this command in PowerShell.
+
+```powershell
+winget install --id astral-sh.uv --exact
+```
+
+1. Clone the repository and its submodule.
 
    ```powershell
-   git clone --recursive https://github.com/Lqm1/SOFA-oto.ini
+   git clone --recurse-submodules https://github.com/Lqm1/SOFA-oto.ini
    cd SOFA-oto.ini
    ```
 
-2. **Create and activate a virtual environment**
+2. Install the dependencies pinned by [uv.lock](uv.lock).
 
    ```powershell
-   python -m venv .venv
-   .venv/scripts/activate
+   uv sync --locked
    ```
 
-3. **Install dependencies**
-
-   ```powershell
-   pip install -r requirements.txt
-   ```
-
-4. **Place checkpoints**
-   Place the required pre-trained checkpoints (e.g., `step.100000.ckpt`) in the `src/ckpt` folder.
+3. Place a trained checkpoint that supports Japanese phonemes at `src/ckpt/step.100000.ckpt`.
 
 ## Usage
 
-1. **Activate the virtual environment**
+From the repository root, pass the path to the UTAU voicebank directory to `uv run`.
 
-   ```powershell
-   .venv/scripts/activate
-   ```
+```powershell
+uv run --locked src/main.py "path to voicebank directory"
+```
 
-2. **Run the script**
+During execution, the following phases will be processed:
 
-   Execute `src/main.py`, specifying the path to the directory containing the target UTAU voicebank:
+- **Phase 1:**
+  Generates a kana transcription from the WAV filename when there is no matching `.lab` file.
 
-   ```powershell
-   python src/main.py [path to voicebank directory]
-   ```
+- **Phase 2:**
+  Passes the `.lab` files and a PyOpenJTalk pronunciation dictionary to SOFA's Dictionary G2P, then writes the estimated HTK labels to `htk/phones` and `htk/words`.
 
-   During execution, the following phases will be processed:
+- **Phase 3:**
+  Generates an `oto.ini` file (e.g., `oto-SOFAEstimation.ini`) based on the estimated label information.
 
-   - **Phase 1:**
-     Generates a kana transcription from the WAV filename when there is no matching `.lab` file.
-
-   - **Phase 2:**
-     Passes the `.lab` files and a PyOpenJTalk pronunciation dictionary to SOFA's Dictionary G2P, then writes the estimated HTK labels to `htk/phones` and `htk/words`.
-
-   - **Phase 3:**
-     Generates an `oto.ini` file (e.g., `oto-SOFAEstimation.ini`) based on the estimated label information.
-
-   ※ Some phases may require user input, such as enabling VCV oto.ini generation, specifying suffixes, and numbering duplicate aliases.
+The command prompts for VCV oto.ini generation, an alias suffix, and duplicate alias numbering.
 
 ## Notes
 
@@ -129,15 +118,11 @@ Directory structure:
 - **Input .lab files:**
   To specify the kana to align, edit the `.lab` file alongside the WAV of the same name. Use one UTF-8 line with kana separated by single spaces. Mark a phrase boundary with `SP`, as in `きゃ SP あ`. When SOFA emits `BND`, the next VCV alias starts a new phrase, for example `- あ`. The input `.lab` is reused on subsequent runs.
 
-- **Dependencies:**
-  This project relies on multiple external packages. If installation issues occur, check the Python version and package settings.
-
-- **Checkpoints:**
-  Pre-trained checkpoints are required for `oto.ini` generation. Ensure the correct files are placed in `src/ckpt`.
-
 ## Contributing
 
 Bug reports, feature requests, and pull requests are welcome. Please use [Issues](https://github.com/Lqm1/SOFA-oto.ini/issues) for discussions.
+
+Declare the app's direct dependencies in [pyproject.toml](pyproject.toml) and SOFA's inference dependencies in [src/sofa-runtime/pyproject.toml](src/sofa-runtime/pyproject.toml). To refresh the dependency resolution, run `uv lock --upgrade`, then verify the result with `uv sync --locked`.
 
 ## License
 

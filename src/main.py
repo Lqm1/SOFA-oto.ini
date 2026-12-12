@@ -1,20 +1,23 @@
-import sys
 import pathlib
-
-sys.path.append(str(pathlib.Path(__file__).resolve().parent / "SOFA"))
-import tqdm
 import re
+import sys
 import tomllib
-import click
-from g2p import PyOpenJTalkG2P
 import warnings
-from modules.AP_detector import LoudnessSpectralcentroidAPDetector
-from modules.utils.post_processing import post_processing
-from modules.utils.export_tool import Exporter
-import torch
-from train import LitForcedAlignmentTask
+
+import click
 import lightning as pl
+import torch
+import tqdm
 import utaupy
+
+SOURCE_DIR = pathlib.Path(__file__).resolve().parent
+sys.path.append(str(SOURCE_DIR / "SOFA"))
+
+from g2p import PyOpenJTalkG2P
+from modules.AP_detector import LoudnessSpectralcentroidAPDetector
+from modules.task.forced_alignment import LitForcedAlignmentTask
+from modules.utils.export_tool import Exporter
+from modules.utils.post_processing import post_processing
 
 
 def split_kana_combinations(s):
@@ -22,7 +25,7 @@ def split_kana_combinations(s):
     return re.findall(pattern, s)
 
 
-with open("pyproject.toml", "rb") as f:
+with (SOURCE_DIR.parent / "pyproject.toml").open("rb") as f:
     pyproject = tomllib.load(f)
 
 
@@ -38,11 +41,8 @@ def main(voicebank_dir_str: str):
     voicebank_dir = pathlib.Path(voicebank_dir_str)
     voicebank_wav_files = list(voicebank_dir.glob("*.wav"))
     if len(voicebank_wav_files) == 0:
-        print("No wav files found in the specified folder.")
-        input("Press Enter to exit.")
-        return
+        raise click.ClickException("No WAV files found in the specified folder.")
     generate_vcv_oto_ini_flag = input("Generate VCV oto.ini? (y/n): ") == "y"
-    generate_cvvc_oto_ini_flag = input("Generate CVVC oto.ini? (y/n): ") == "y"
     suffix = input("Enter the suffix to add to the after all entries in the oto.ini: ")
     duplicate_alias_numbering = input("Number the duplicate aliases? (y/n): ") == "y"
     if duplicate_alias_numbering:
@@ -84,7 +84,9 @@ def main(voicebank_dir_str: str):
 
     torch.set_grad_enabled(False)
 
-    model = LitForcedAlignmentTask.load_from_checkpoint("src/ckpt/step.100000.ckpt")
+    model = LitForcedAlignmentTask.load_from_checkpoint(
+        SOURCE_DIR / "ckpt" / "step.100000.ckpt"
+    )
     model.set_inference_mode("force")
 
     trainer = pl.Trainer(logger=False)
@@ -362,15 +364,8 @@ def main(voicebank_dir_str: str):
                 pbar.update(1)
         otoini.write(str(voicebank_dir / "oto-SOFAEstimation.ini"))
 
-    # TODO: Generate CVVC oto.ini from .lab
-    if generate_cvvc_oto_ini_flag:
-        print("CVVC oto.ini generation is not supported yet.")
-        input("Press Enter to exit.")
-
     print()
     print("Phase 3: Done.")
-    print()
-    input("Press Enter to exit.")
 
 
 if __name__ == "__main__":
