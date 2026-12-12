@@ -37,7 +37,7 @@ SOFA Oto.ini extracts graphemes (kana) from UTAU voicebank filenames and perform
   SOFA estimates labels based on the phoneme sequences obtained from PyOpenJTalk and other information.
 
 - **oto.ini Generation:**
-  Automatically generates an `oto.ini` file using the estimated label information.
+  Generates Japanese CV, CVVC, and VCV configurations from the estimated phoneme boundaries.
 
 ## Directory Structure
 
@@ -52,6 +52,7 @@ Directory structure:
     └── src/
         ├── g2p.py
         ├── main.py
+        ├── oto_generation.py
         ├── SOFA/
         ├── sofa-runtime/
         │   └── pyproject.toml
@@ -106,17 +107,26 @@ During execution, the following phases will be processed:
   Passes the `.lab` files and a PyOpenJTalk pronunciation dictionary to SOFA's Dictionary G2P, then writes the estimated HTK labels to `htk/phones` and `htk/words`.
 
 - **Phase 3:**
-  Generates an `oto.ini` file (e.g., `oto-SOFAEstimation.ini`) based on the estimated label information.
+  Writes `oto-SOFAEstimation.ini` in CP932 (Windows Shift_JIS). Review the generated settings before saving them as `oto.ini`.
 
-The command prompts for VCV oto.ini generation, an alias suffix, and duplicate alias numbering.
+Select `cv`, `cvvc`, or `vcv` (the default). You can also specify an alias suffix and enable duplicate numbering. When enabled, numbering applies across the whole folder and is added before the suffix, as in `か_A4` and `か2_A4`. The limit sets the maximum number of entries per alias.
+
+| Format | Example aliases | Preutterance anchor |
+| --- | --- | --- |
+| CV | `か` | Vowel onset |
+| CVVC | `か`, `a k`, `a い`, `i R` | Vowel onset for CV and VV, consonant onset for VC, vowel end for releases |
+| VCV | `- あ`, `a か`, `a R` | Vowel onset, or vowel end for releases |
+
+For CVVC and VCV, press Enter to accept the estimated recording BPM or enter the original recording BPM. The fallback is 120 BPM.
+Select `labels` to generate only HTK labels.
 
 ## Notes
 
 - **Input Files:**
-  The specified directory must contain `.wav` files. Ensure that filenames follow appropriate naming conventions, as they are essential for grapheme extraction.
+  Include the pronunciation in the WAV filename using kana, for example `か.wav` or `_あかさたな.wav`. Underscores or spaces between kana groups mark phrase breaks.
 
 - **Input .lab files:**
-  To specify the kana to align, edit the `.lab` file alongside the WAV of the same name. Use one UTF-8 line with kana separated by single spaces. Mark a phrase boundary with `SP`, as in `きゃ SP あ`. When SOFA emits `BND`, the next VCV alias starts a new phrase, for example `- あ`. The input `.lab` is reused on subsequent runs.
+  To specify the kana to align, edit the `.lab` file alongside the WAV of the same name. Use one UTF-8 line with kana separated by single spaces. Mark a phrase boundary with `SP`, as in `きゃ SP あ`. Silence and breaths detected by SOFA also break phrases. In VCV, the next alias starts a new phrase, for example `- あ`. The input `.lab` is reused on subsequent runs.
 
 ## Contributing
 
@@ -129,6 +139,7 @@ uv sync --locked
 uv run --locked ruff check
 uv run --locked ruff format --check
 uv run --locked ty check
+uv run --locked -m unittest discover -s tests
 ```
 
 Run `uv run --locked ruff format` to apply formatting. The checks cover this repository's code.
