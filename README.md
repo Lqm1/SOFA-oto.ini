@@ -1,6 +1,6 @@
 # SOFA Oto.ini
 
-[![Python Version](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/release/python-3111/)
+[![Python Version](https://img.shields.io/badge/python-3.14-blue.svg)](https://docs.python.org/3.14/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 **SOFA Oto.ini** は、UTAU音源からグラフェム抽出およびg2p変換（PyOpenJTalk利用）を行い、SOFAモジュールによるラベル推定を経て、oto.iniファイルの生成を自動化するツールです。
@@ -48,9 +48,7 @@ Directory structure:
     ├── README_EN.md
     ├── LICENSE
     ├── pyproject.toml
-    ├── requirements.txt
     ├── uv.lock
-    ├── .python-version
     └── src/
         ├── g2p.py
         ├── main.py
@@ -61,65 +59,48 @@ Directory structure:
 
 ## 前提条件
 
-- **OS:** Windows  
-- **Python:** 3.11（3.12未満。3.11での動作を推奨）  
-- **依存パッケージ:**  
-  必要なパッケージは [pyproject.toml](pyproject.toml) に記載されています。
+- **OS** Windows x64
+- **Python** 3.14。[pyproject.toml](pyproject.toml) の指定に従い、必要に応じて uv がインストールします。
+- **uv** [インストール手順](https://docs.astral.sh/uv/getting-started/installation/)
+- **FFmpeg** [Windows 向け共有ライブラリ版](https://www.gyan.dev/ffmpeg/builds/#release-builds) を展開し、`avcodec-*.dll` を含む `bin` フォルダを `PATH` に追加してください。TorchCodec が WAV の読み込みに使います。
 
 ## インストール方法
 
-1. **リポジトリのクローン**  
-   サブモジュールを含めてクローンすることを推奨します。以下のコマンド例をご利用ください：
+1. サブモジュールと一緒にリポジトリをクローンします。
 
    ```powershell
-   git clone --recursive https://github.com/Lqm1/SOFA-oto.ini
+   git clone --recurse-submodules https://github.com/Lqm1/SOFA-oto.ini
    cd SOFA-oto.ini
    ```
 
-2. **仮想環境の構築とアクティベート**
+2. [uv.lock](uv.lock) で固定した依存パッケージをインストールします。
 
    ```powershell
-   python -m venv .venv
-   .venv/scripts/activate
+   uv sync --locked
    ```
 
-3. **依存パッケージのインストール**
-
-   ```powershell
-   pip install -r requirements.txt
-   ```
-
-4. **チェックポイントの配置**  
-   `src/ckpt` フォルダ内に、必要な学習済みチェックポイント（例: `step.100000.ckpt`）を配置してください。
+3. 日本語音素に対応した学習済みチェックポイントを `src/ckpt/step.100000.ckpt` に配置します。
 
 ## 使用方法
 
-1. **仮想環境のアクティベート**
+対象の UTAU 音源が入ったディレクトリを指定します。
 
-   ```powershell
-   .venv/scripts/activate
-   ```
+```powershell
+uv run --locked src/main.py "音源ディレクトリのパス"
+```
 
-2. **実行**
+実行時、以下のフェーズに分かれた処理が実行されます：
 
-   `src/main.py` を実行し、対象のUTAU音源が格納されているディレクトリのパスを引数として指定します。例：
+- **Phase 1:**
+  WAV と同じ名前の `.lab` がない場合は、ファイル名から仮名を抽出して生成します。
 
-   ```powershell
-   python src/main.py [音源ディレクトリのパス]
-   ```
+- **Phase 2:**
+  `.lab` と PyOpenJTalk で作った発音辞書を SOFA の Dictionary G2P に渡し、推定した HTK ラベルを `htk/phones` と `htk/words` に出力します。
 
-   実行時、以下のフェーズに分かれた処理が実行されます：
+- **Phase 3:**
+  推定されたラベル情報を元に、oto.iniファイル（例: `oto-SOFAEstimation.ini`）を生成します。
 
-   - **Phase 1:**  
-     WAV と同じ名前の `.lab` がない場合は、ファイル名から仮名を抽出して生成します。
-
-   - **Phase 2:**  
-     `.lab` と PyOpenJTalk で作った発音辞書を SOFA の Dictionary G2P に渡し、推定した HTK ラベルを `htk/phones` と `htk/words` に出力します。
-
-   - **Phase 3:**  
-     推定されたラベル情報を元に、oto.iniファイル（例: `oto-SOFAEstimation.ini`）を生成します。
-
-   ※ 各フェーズでは、ユーザ入力（VCV oto.ini生成の有無、サフィックスの指定、重複エイリアスの番号付与など）が求められる場合があります。
+実行時に VCV oto.ini の生成、サフィックス、重複エイリアスへの番号付けを指定できます。
 
 ## 注意事項
 
@@ -128,12 +109,6 @@ Directory structure:
 
 - **入力用 .lab:**
   WAV と同じディレクトリにある同名の `.lab` を編集して、推定する仮名列を指定できます。UTF-8 の1行に、仮名を半角スペースで区切って記入します。フレーズ境界は `きゃ SP あ` のように `SP` で指定します。SOFA が `BND` を出力した箇所の直後は、VCV のフレーズ先頭（`- あ` など）として扱います。入力用 `.lab` は再実行時にも読み込まれます。
-
-- **依存パッケージ:**  
-  本プロジェクトは多数の外部パッケージに依存しています。インストール時に問題が発生した場合は、Pythonのバージョンや各パッケージのバージョン設定をご確認ください。
-
-- **チェックポイント:**  
-  oto.iniの生成には学習済みチェックポイントが必要です。正しいファイルを `src/ckpt` 内に配置してください。
 
 ## 貢献
 
