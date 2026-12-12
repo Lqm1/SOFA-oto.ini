@@ -13,14 +13,6 @@ import tqdm
 import utaupy
 
 SOURCE_DIR = pathlib.Path(__file__).resolve().parent
-sys.path.append(str(SOURCE_DIR / "SOFA"))
-
-from modules.AP_detector import LoudnessSpectralcentroidAPDetector
-from modules.task.forced_alignment import LitForcedAlignmentTask
-from modules.utils.export_tool import Exporter
-from modules.utils.post_processing import post_processing
-
-from g2p import PyOpenJTalkG2P
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +56,19 @@ def main(voicebank_dir_str: str):
     voicebank_wav_files = list(voicebank_dir.glob("*.wav"))
     if len(voicebank_wav_files) == 0:
         raise click.ClickException("No WAV files found in the specified folder.")
+
+    # SOFA uses absolute imports from its own source tree.
+    sofa_path = str(SOURCE_DIR / "SOFA")
+    if sofa_path not in sys.path:
+        sys.path.append(sofa_path)
+
+    from modules.AP_detector import LoudnessSpectralcentroidAPDetector
+    from modules.task.forced_alignment import LitForcedAlignmentTask
+    from modules.utils.export_tool import Exporter
+    from modules.utils.post_processing import post_processing
+
+    from g2p import PyOpenJTalkG2P
+
     generate_vcv_oto_ini_flag = input("Generate VCV oto.ini? (y/n): ") == "y"
     suffix = input("Enter the suffix to add to the after all entries in the oto.ini: ")
     duplicate_alias_numbering = input("Number the duplicate aliases? (y/n): ") == "y"
