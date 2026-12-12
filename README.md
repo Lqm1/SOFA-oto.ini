@@ -84,7 +84,7 @@ winget install --id astral-sh.uv --exact
 2. [uv.lock](uv.lock) で固定した依存パッケージをインストールします。
 
    ```powershell
-   uv sync --locked
+   uv sync --locked --no-dev
    ```
 
 3. 日本語音素に対応した学習済みチェックポイントを `src/ckpt/step.100000.ckpt` に配置します。
@@ -94,7 +94,7 @@ winget install --id astral-sh.uv --exact
 リポジトリのルートで、対象の UTAU 音源が入ったディレクトリを `uv run` に渡します。
 
 ```powershell
-uv run --locked src/main.py "音源ディレクトリのパス"
+uv run --locked --no-dev src/main.py "音源ディレクトリのパス"
 ```
 
 実行時、以下のフェーズに分かれた処理が実行されます：
@@ -121,6 +121,19 @@ uv run --locked src/main.py "音源ディレクトリのパス"
 ## 貢献
 
 バグ報告、機能追加の提案、プルリクエストなど、どなたからの貢献も歓迎します。まずは [Issue](https://github.com/Lqm1/SOFA-oto.ini/issues) をご利用ください。
+
+リポジトリのルートで開発用の依存をインストールし、Ruff のリントと書式チェック、ty の型チェックを実行します。
+
+```powershell
+uv sync --locked
+uv run --locked ruff check
+uv run --locked ruff format --check
+uv run --locked ty check
+```
+
+書式を修正するには `uv run --locked ruff format` を実行します。チェック対象はこのリポジトリのコードです。
+
+VS Code を使う場合は、`uv sync --locked` の後でリポジトリのルートを開き、推奨される Python・Ruff・ty 拡張機能をインストールします。Python ファイルは保存時に Ruff で整形され、ty が型をチェックします。別の Python が選択済みの場合は、`Python: Select Interpreter` で `.venv` を選択してください。
 
 アプリの直接依存は [pyproject.toml](pyproject.toml)、SOFA の推論に必要な依存は [src/sofa-runtime/pyproject.toml](src/sofa-runtime/pyproject.toml) に記述します。依存関係を更新するときは `uv lock --upgrade` で再解決し、`uv sync --locked` で確認します。
 
