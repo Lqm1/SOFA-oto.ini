@@ -1,0 +1,19 @@
+# Inference dependencies of the SOFA Git submodule, which has no package metadata.
+[project]
+name = "sofa-oto-ini-sofa-runtime"
+version = "0.0.0"
+dependencies = [
+    "einops",
+    "librosa>=1.0",
+    "lightning",
+    "matplotlib",
+    "numba",
+    "numpy",
+    "pandas",
+    "pyyaml",
+    "textgrid>=1.6.1",
+    "torch>=2.15",
+    "torchaudio>=2.11",
+    # TorchAudio loads this backend at runtime without declaring it as a dependency.
+    "torchcodec>=1.0",
+]

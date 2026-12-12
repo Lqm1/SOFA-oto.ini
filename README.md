@@ -53,6 +53,8 @@ Directory structure:
         ├── g2p.py
         ├── main.py
         ├── SOFA/
+        ├── sofa-runtime/
+        │   └── pyproject.toml
         └── ckpt/
             └── .gitkeep
 ```
@@ -60,11 +62,17 @@ Directory structure:
 ## 前提条件
 
 - **OS** Windows x64
-- **Python** 3.14。[pyproject.toml](pyproject.toml) の指定に従い、必要に応じて uv がインストールします。
-- **uv** [インストール手順](https://docs.astral.sh/uv/getting-started/installation/)
+- **uv** 必須です。Python 3.14 と仮想環境は uv が管理します。[uv のインストール手順](https://docs.astral.sh/uv/getting-started/installation/)
+- **Git** SOFA サブモジュールを含めてクローンするために使用します。
 - **FFmpeg** [Windows 向け共有ライブラリ版](https://www.gyan.dev/ffmpeg/builds/#release-builds) を展開し、`avcodec-*.dll` を含む `bin` フォルダを `PATH` に追加してください。TorchCodec が WAV の読み込みに使います。
 
 ## インストール方法
+
+uv が未導入の場合は、PowerShell でインストールします。
+
+```powershell
+winget install --id astral-sh.uv --exact
+```
 
 1. サブモジュールと一緒にリポジトリをクローンします。
 
@@ -83,7 +91,7 @@ Directory structure:
 
 ## 使用方法
 
-対象の UTAU 音源が入ったディレクトリを指定します。
+リポジトリのルートで、対象の UTAU 音源が入ったディレクトリを `uv run` に渡します。
 
 ```powershell
 uv run --locked src/main.py "音源ディレクトリのパス"
@@ -113,6 +121,8 @@ uv run --locked src/main.py "音源ディレクトリのパス"
 ## 貢献
 
 バグ報告、機能追加の提案、プルリクエストなど、どなたからの貢献も歓迎します。まずは [Issue](https://github.com/Lqm1/SOFA-oto.ini/issues) をご利用ください。
+
+アプリの直接依存は [pyproject.toml](pyproject.toml)、SOFA の推論に必要な依存は [src/sofa-runtime/pyproject.toml](src/sofa-runtime/pyproject.toml) に記述します。依存関係を更新するときは `uv lock --upgrade` で再解決し、`uv sync --locked` で確認します。
 
 ## ライセンス
 

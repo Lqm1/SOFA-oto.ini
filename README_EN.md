@@ -53,6 +53,8 @@ Directory structure:
         ├── g2p.py
         ├── main.py
         ├── SOFA/
+        ├── sofa-runtime/
+        │   └── pyproject.toml
         └── ckpt/
             └── .gitkeep
 ```
@@ -60,11 +62,17 @@ Directory structure:
 ## Prerequisites
 
 - **OS** Windows x64
-- **Python** 3.14. uv reads the requirement from [pyproject.toml](pyproject.toml) and installs Python if needed.
-- **uv** [Installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+- **uv** Required. uv manages Python 3.14 and the virtual environment. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+- **Git** Used to clone the repository and its SOFA submodule.
 - **FFmpeg** Extract a [Windows shared build](https://www.gyan.dev/ffmpeg/builds/#release-builds) and add its `bin` directory containing `avcodec-*.dll` to `PATH`. TorchCodec uses it to read WAV files.
 
 ## Installation
+
+If you need to install uv, run this command in PowerShell.
+
+```powershell
+winget install --id astral-sh.uv --exact
+```
 
 1. Clone the repository and its submodule.
 
@@ -83,7 +91,7 @@ Directory structure:
 
 ## Usage
 
-Pass the path to the UTAU voicebank directory.
+From the repository root, pass the path to the UTAU voicebank directory to `uv run`.
 
 ```powershell
 uv run --locked src/main.py "path to voicebank directory"
@@ -113,6 +121,8 @@ The command prompts for VCV oto.ini generation, an alias suffix, and duplicate a
 ## Contributing
 
 Bug reports, feature requests, and pull requests are welcome. Please use [Issues](https://github.com/Lqm1/SOFA-oto.ini/issues) for discussions.
+
+Declare the app's direct dependencies in [pyproject.toml](pyproject.toml) and SOFA's inference dependencies in [src/sofa-runtime/pyproject.toml](src/sofa-runtime/pyproject.toml). To refresh the dependency resolution, run `uv lock --upgrade`, then verify the result with `uv sync --locked`.
 
 ## License
 

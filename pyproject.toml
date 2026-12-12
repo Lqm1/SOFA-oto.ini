@@ -6,22 +6,16 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "click",
-    "einops",
-    "librosa>=1.0",
     "lightning",
-    "matplotlib",
-    "numba",
-    "numpy",
-    "pandas",
     "pyopenjtalk-plus[onnxruntime]",
-    "pyyaml",
-    "textgrid>=1.6.1",
-    "torch>=2.15",
-    "torchaudio>=2.11",
-    "torchcodec>=1.0",
+    "sofa-oto-ini-sofa-runtime",
+    "torch",
     "tqdm",
     "utaupy",
 ]
 
 [tool.uv]
 required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+
+[tool.uv.sources]
+sofa-oto-ini-sofa-runtime = { path = "src/sofa-runtime", package = false }

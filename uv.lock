@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.14.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -1431,19 +1431,10 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "click" },
-    { name = "einops" },
-    { name = "librosa" },
     { name = "lightning" },
-    { name = "matplotlib" },
-    { name = "numba" },
-    { name = "numpy" },
-    { name = "pandas" },
     { name = "pyopenjtalk-plus", extra = ["onnxruntime"] },
-    { name = "pyyaml" },
-    { name = "textgrid" },
+    { name = "sofa-oto-ini-sofa-runtime" },
     { name = "torch" },
-    { name = "torchaudio" },
-    { name = "torchcodec" },
     { name = "tqdm" },
     { name = "utaupy" },
 ]
@@ -1451,6 +1442,35 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "click" },
+    { name = "lightning" },
+    { name = "pyopenjtalk-plus", extras = ["onnxruntime"] },
+    { name = "sofa-oto-ini-sofa-runtime", virtual = "src/sofa-runtime" },
+    { name = "torch" },
+    { name = "tqdm" },
+    { name = "utaupy" },
+]
+
+[[package]]
+name = "sofa-oto-ini-sofa-runtime"
+version = "0.0.0"
+source = { virtual = "src/sofa-runtime" }
+dependencies = [
+    { name = "einops" },
+    { name = "librosa" },
+    { name = "lightning" },
+    { name = "matplotlib" },
+    { name = "numba" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "pyyaml" },
+    { name = "textgrid" },
+    { name = "torch" },
+    { name = "torchaudio" },
+    { name = "torchcodec" },
+]
+
+[package.metadata]
+requires-dist = [
     { name = "einops" },
     { name = "librosa", specifier = ">=1.0" },
     { name = "lightning" },
@@ -1458,14 +1478,11 @@ requires-dist = [
     { name = "numba" },
     { name = "numpy" },
     { name = "pandas" },
-    { name = "pyopenjtalk-plus", extras = ["onnxruntime"] },
     { name = "pyyaml" },
     { name = "textgrid", specifier = ">=1.6.1" },
     { name = "torch", specifier = ">=2.15" },
     { name = "torchaudio", specifier = ">=2.11" },
     { name = "torchcodec", specifier = ">=1.0" },
-    { name = "tqdm" },
-    { name = "utaupy" },
 ]
 
 [[package]]
