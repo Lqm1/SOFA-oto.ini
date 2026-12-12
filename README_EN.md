@@ -133,6 +133,8 @@ uv run --locked ty check
 
 Run `uv run --locked ruff format` to apply formatting. The checks cover this repository's code.
 
+For VS Code, run `uv sync --locked`, open the repository root, and install the recommended Python, Ruff, and ty extensions. Ruff formats Python files on save, and ty checks their types. If a different interpreter is already selected, use `Python: Select Interpreter` to select `.venv`.
+
 Declare the app's direct dependencies in [pyproject.toml](pyproject.toml) and SOFA's inference dependencies in [src/sofa-runtime/pyproject.toml](src/sofa-runtime/pyproject.toml). To refresh the dependency resolution, run `uv lock --upgrade`, then verify the result with `uv sync --locked`.
 
 ## License

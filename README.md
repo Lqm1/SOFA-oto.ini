@@ -133,6 +133,8 @@ uv run --locked ty check
 
 書式を修正するには `uv run --locked ruff format` を実行します。チェック対象はこのリポジトリのコードです。
 
+VS Code を使う場合は、`uv sync --locked` の後でリポジトリのルートを開き、推奨される Python・Ruff・ty 拡張機能をインストールします。Python ファイルは保存時に Ruff で整形され、ty が型をチェックします。別の Python が選択済みの場合は、`Python: Select Interpreter` で `.venv` を選択してください。
+
 アプリの直接依存は [pyproject.toml](pyproject.toml)、SOFA の推論に必要な依存は [src/sofa-runtime/pyproject.toml](src/sofa-runtime/pyproject.toml) に記述します。依存関係を更新するときは `uv lock --upgrade` で再解決し、`uv sync --locked` で確認します。
 
 ## ライセンス
