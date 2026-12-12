@@ -1,10 +1,9 @@
 import pathlib
-import re
 import sys
 import tomllib
-import warnings
-from dataclasses import dataclass
-from typing import Protocol, cast
+from collections import Counter
+from math import isfinite
+from typing import Literal, Protocol, cast
 
 import click
 import lightning as pl
@@ -12,14 +11,16 @@ import torch
 import tqdm
 import utaupy
 
+from oto_generation import (
+    Phrase,
+    VoicebankFormat,
+    aligned_phrases,
+    estimate_bpm,
+    generate_timings,
+    milliseconds,
+)
+
 SOURCE_DIR = pathlib.Path(__file__).resolve().parent
-
-
-@dataclass(frozen=True, slots=True)
-class AlignedPhone:
-    start: float
-    end: float
-    symbol: str
 
 
 class OtoEntry(Protocol):
@@ -34,9 +35,14 @@ class OtoEntry(Protocol):
     cutoff: float
 
 
-def split_kana_combinations(s):
-    pattern = r"([ぁ-んァ-ンヴー][ぁぃぅぇぉゃゅょっァィゥェォャュョッー]*)"
-    return re.findall(pattern, s)
+def positive_bpm(value: str) -> float:
+    try:
+        bpm = float(value)
+    except ValueError as error:
+        raise click.BadParameter("Enter a positive BPM.") from error
+    if not isfinite(bpm) or bpm <= 0 or not isfinite(60_000 / bpm):
+        raise click.BadParameter("Enter a positive BPM.")
+    return bpm
 
 
 with (SOURCE_DIR.parent / "pyproject.toml").open("rb") as f:
@@ -53,7 +59,7 @@ def main(voicebank_dir_str: str):
     print()
 
     voicebank_dir = pathlib.Path(voicebank_dir_str)
-    voicebank_wav_files = list(voicebank_dir.glob("*.wav"))
+    voicebank_wav_files = sorted(voicebank_dir.glob("*.wav"))
     if len(voicebank_wav_files) == 0:
         raise click.ClickException("No WAV files found in the specified folder.")
 
@@ -67,20 +73,28 @@ def main(voicebank_dir_str: str):
     from modules.utils.export_tool import Exporter
     from modules.utils.post_processing import post_processing
 
-    from g2p import PyOpenJTalkG2P
+    from g2p import PyOpenJTalkG2P, transcription_from_filename, transcription_tokens
 
-    generate_vcv_oto_ini_flag = input("Generate VCV oto.ini? (y/n): ") == "y"
-    suffix = input("Enter the suffix to add to the after all entries in the oto.ini: ")
-    duplicate_alias_numbering = input("Number the duplicate aliases? (y/n): ") == "y"
-    if duplicate_alias_numbering:
-        duplicate_alias_numbering_limit = int(
-            input(
-                "Enter the number of duplicate aliases to allow before numbering (Default 100): "
+    format_ = click.prompt(
+        "Output format",
+        type=click.Choice[VoicebankFormat | Literal["labels"]](
+            ("cv", "cvvc", "vcv", "labels"),
+            case_sensitive=False,
+        ),
+        default="vcv",
+    )
+    suffix = ""
+    limit = None
+    if format_ != "labels":
+        suffix = input("Alias suffix (leave blank for none): ")
+        if "," in suffix:
+            raise click.ClickException("The alias suffix cannot contain a comma.")
+        if click.confirm("Number duplicate aliases?"):
+            limit = click.prompt(
+                "Maximum entries per alias",
+                type=click.IntRange(min=1),
+                default=100,
             )
-            or "100"
-        )
-    else:
-        duplicate_alias_numbering_limit = 0
 
     print()
     print("Phase 1: Preparing SOFA transcriptions...")
@@ -91,10 +105,18 @@ def main(voicebank_dir_str: str):
         transcription = wav_path.with_suffix(".lab")
         try:
             with transcription.open("x", encoding="utf-8") as file:
-                file.write(" ".join(split_kana_combinations(wav_path.stem[1:])))
+                file.write(transcription_from_filename(wav_path.stem))
         except FileExistsError:
             pass
-        graphemes.extend(transcription.read_text(encoding="utf-8").split())
+        try:
+            tokens = transcription_tokens(transcription.read_text(encoding="utf-8-sig"))
+        except ValueError as error:
+            raise click.ClickException(f"{transcription.name}: {error}") from error
+        if not any(token != "SP" for token in tokens):
+            raise click.ClickException(
+                f"No kana in {transcription.name}. Edit the input .lab file."
+            )
+        graphemes.extend(tokens)
 
     print()
     print("Phase 1: Done.")
@@ -103,7 +125,10 @@ def main(voicebank_dir_str: str):
     print()
 
     get_AP = LoudnessSpectralcentroidAPDetector()
-    grapheme_to_phoneme = PyOpenJTalkG2P(graphemes)
+    try:
+        grapheme_to_phoneme = PyOpenJTalkG2P(graphemes)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
     dataset = grapheme_to_phoneme.get_dataset(voicebank_wav_files)
     for wav_path, ph_seq, _, _ in dataset:
         if not any(phone != "SP" for phone in ph_seq):
@@ -130,96 +155,80 @@ def main(voicebank_dir_str: str):
 
     print()
     print("Phase 2: Done.")
+    if format_ == "labels":
+        return
     print()
     print("Phase 3: Generating oto.ini file...")
     print()
 
-    if generate_vcv_oto_ini_flag:
-        otoini = utaupy.otoini.OtoIni()
-        with tqdm.tqdm(total=len(predictions)) as pbar:
-            for wav_path, _, _, _, _, word_seq, _ in predictions:
-                label = utaupy.label.load(
-                    str(
-                        wav_path.parent
-                        / "htk"
-                        / "phones"
-                        / wav_path.with_suffix(".lab").name
-                    ),
-                    encoding="utf-8",
-                )
-                phonemes: list[AlignedPhone] = []
-                for phoneme in label:
-                    start, end, symbol = phoneme.start, phoneme.end, phoneme.symbol
-                    if start is None or end is None or symbol is None:
-                        raise click.ClickException(
-                            f"Incomplete phone label for {wav_path}."
-                        )
-                    if symbol not in {"SP", "AP"}:
-                        phonemes.append(AlignedPhone(start, end, symbol))
-                aligned_graphemes = []
-                index = 0
-                previous_phone = None
-                for grapheme in word_seq:
-                    if grapheme == "BND":
-                        previous_phone = None
-                    if grapheme in {"SP", "AP", "BND"}:
-                        continue
-                    phones = grapheme_to_phoneme.dictionary[grapheme]
-                    group = phonemes[index : index + len(phones)]
-                    if [phone.symbol for phone in group] != phones:
-                        break
-                    aligned_graphemes.append((grapheme, group, previous_phone))
-                    previous_phone = group[-1]
-                    index += len(phones)
-                if index != len(phonemes) or len(aligned_graphemes) != sum(
-                    word not in {"SP", "AP", "BND"} for word in word_seq
-                ):
-                    warnings.warn(f"Word and phone labels do not match for {wav_path}.")
-                    pbar.update(1)
-                    continue
-                htk_to_ms = 1e-4
-                aliases: list[str] = []
-                for grapheme, phones, previous_phone in aligned_graphemes:
-                    first_phone = phones[0]
-                    anchor_phone = phones[1] if len(phones) > 1 else first_phone
-                    last_phone = phones[-1]
+    recordings: list[tuple[str, list[Phrase]]] = []
+    for (
+        wav_path,
+        duration,
+        _,
+        phone_seq,
+        phone_times,
+        word_seq,
+        word_times,
+    ) in predictions:
+        try:
+            if not isfinite(duration) or duration <= 0:
+                raise ValueError("Invalid recording duration.")
+            phrases = aligned_phrases(
+                milliseconds(phone_seq, phone_times, duration),
+                milliseconds(word_seq, word_times, duration),
+                grapheme_to_phoneme.dictionary,
+                duration * 1000,
+            )
+        except ValueError as error:
+            click.echo(f"Skipping {wav_path.name}: {error}", err=True)
+            continue
+        recordings.append((wav_path.name, phrases))
 
-                    alias_prefix = (
-                        "-" if previous_phone is None else previous_phone.symbol.lower()
-                    )
-                    alias = f"{alias_prefix} {grapheme}"
-                    alias_count = aliases.count(alias)
-                    if (
-                        duplicate_alias_numbering
-                        and 0 < alias_count < duplicate_alias_numbering_limit
-                    ):
-                        alias += str(alias_count + 1)
-                    aliases.append(alias)
+    bpm = 120.0
+    if recordings and format_ != "cv":
+        estimate = estimate_bpm(phrases for _, phrases in recordings)
+        if estimate is None:
+            click.echo("Could not estimate recording BPM. Defaulting to 120.")
+        bpm = click.prompt(
+            "Recording BPM", value_proc=positive_bpm, default=str(estimate or 120)
+        )
 
-                    offset = first_phone.start * htk_to_ms
-                    if previous_phone is not None:
-                        previous_duration = previous_phone.end - previous_phone.start
-                        offset = (
-                            first_phone.start - previous_duration * 0.2
-                        ) * htk_to_ms
-                    anchor = anchor_phone.start * htk_to_ms - offset
-                    usable_length = (last_phone.end * htk_to_ms - offset) * 0.8
+    otoini = utaupy.otoini.OtoIni()
+    occurrences: Counter[str] = Counter()
+    for filename, phrases in tqdm.tqdm(recordings):
+        timings = list(generate_timings(phrases, format_, bpm))
+        if not timings:
+            click.echo(f"Skipping {filename}: no usable vowel intervals.", err=True)
+        for timing in timings:
+            alias = timing.alias
+            occurrences[alias] += 1
+            count = occurrences[alias]
+            if limit is not None and count > limit:
+                continue
+            if limit is not None and count > 1:
+                alias += str(count)
+            oto = utaupy.otoini.Oto()
+            entry = cast("OtoEntry", oto)
+            entry.filename = filename
+            entry.alias = alias + suffix
+            entry.offset = timing.offset
+            entry.preutterance = timing.preutterance
+            entry.overlap = timing.overlap
+            entry.consonant = timing.consonant
+            entry.cutoff = timing.cutoff
+            otoini.append(oto)
 
-                    oto = utaupy.otoini.Oto()
-                    # utaupy initializes these fields with integer zeros and serializes floats.
-                    entry = cast("OtoEntry", oto)
-                    entry.filename = wav_path.stem + ".wav"
-                    entry.alias = alias + suffix
-                    entry.offset = offset
-                    entry.overlap = anchor / 3 if previous_phone is not None else 0.0
-                    entry.preutterance = (
-                        0.0 if previous_phone is None and len(phones) == 1 else anchor
-                    )
-                    entry.consonant = anchor + (usable_length - anchor) * 0.2
-                    entry.cutoff = -usable_length
-                    otoini.append(oto)
-                pbar.update(1)
-        otoini.write(str(voicebank_dir / "oto-SOFAEstimation.ini"))
+    if not otoini:
+        raise click.ClickException("No usable oto.ini entries were generated.")
+    try:
+        # Encode before opening the output so unsupported aliases cannot truncate it.
+        output = "".join(f"{oto}\r\n" for oto in otoini).encode("cp932")
+    except UnicodeEncodeError as error:
+        raise click.ClickException(
+            f"oto.ini contains characters unsupported by CP932: {error}"
+        ) from error
+    (voicebank_dir / "oto-SOFAEstimation.ini").write_bytes(output)
 
     print()
     print("Phase 3: Done.")
