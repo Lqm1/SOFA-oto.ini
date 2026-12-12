@@ -1,22 +1,18 @@
 import sys
-
-sys.path.append("src/SOFA")
-sys.path.append("src/SOFA/modules")
-import glob
 import pathlib
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parent / "SOFA"))
 import tqdm
 import re
 import tomllib
 import click
 from g2p import PyOpenJTalkG2P
 import warnings
-import pyopenjtalk
-import SOFA.modules.g2p
-import SOFA.modules.AP_detector
-from SOFA.modules.utils.post_processing import post_processing
-from SOFA.modules.utils.export_tool import Exporter
+from modules.AP_detector import LoudnessSpectralcentroidAPDetector
+from modules.utils.post_processing import post_processing
+from modules.utils.export_tool import Exporter
 import torch
-from SOFA.train import LitForcedAlignmentTask
+from train import LitForcedAlignmentTask
 import lightning as pl
 import utaupy
 
@@ -40,7 +36,7 @@ def main(voicebank_dir_str: str):
     print()
 
     voicebank_dir = pathlib.Path(voicebank_dir_str)
-    voicebank_wav_files = glob.glob(str(voicebank_dir / "*.wav"))
+    voicebank_wav_files = list(voicebank_dir.glob("*.wav"))
     if len(voicebank_wav_files) == 0:
         print("No wav files found in the specified folder.")
         input("Press Enter to exit.")
@@ -60,17 +56,18 @@ def main(voicebank_dir_str: str):
         duplicate_alias_numbering_limit = 0
 
     print()
-    print("Phase 1: Generating text files...")
+    print("Phase 1: Preparing SOFA transcriptions...")
     print()
 
-    with tqdm.tqdm(total=len(voicebank_wav_files)) as pbar:
-        for wav_file in voicebank_wav_files:
-            file_name = pathlib.Path(wav_file).stem
-            words = file_name[1:]
-            graphemes = split_kana_combinations(words)
-            with open(voicebank_dir / f"{file_name}.txt", "w", encoding="utf-8") as f:
-                f.write(" ".join(graphemes))
-            pbar.update(1)
+    graphemes = []
+    for wav_path in tqdm.tqdm(voicebank_wav_files):
+        transcription = wav_path.with_suffix(".lab")
+        try:
+            with transcription.open("x", encoding="utf-8") as file:
+                file.write(" ".join(split_kana_combinations(wav_path.stem[1:])))
+        except FileExistsError:
+            pass
+        graphemes.extend(transcription.read_text(encoding="utf-8").split())
 
     print()
     print("Phase 1: Done.")
@@ -78,11 +75,12 @@ def main(voicebank_dir_str: str):
     print("Phase 2: Generating label files...")
     print()
 
-    AP_detector_class = SOFA.modules.AP_detector.LoudnessSpectralcentroidAPDetector
-    get_AP = AP_detector_class()
-
-    g2p_class = PyOpenJTalkG2P
-    grapheme_to_phoneme = g2p_class()
+    get_AP = LoudnessSpectralcentroidAPDetector()
+    grapheme_to_phoneme = PyOpenJTalkG2P(graphemes)
+    dataset = grapheme_to_phoneme.get_dataset(voicebank_wav_files)
+    for wav_path, ph_seq, _, _ in dataset:
+        if not any(phone != "SP" for phone in ph_seq):
+            raise click.ClickException(f"No phonemes in {wav_path.with_suffix('.lab')}.")
 
     torch.set_grad_enabled(False)
 
@@ -90,10 +88,6 @@ def main(voicebank_dir_str: str):
     model.set_inference_mode("force")
 
     trainer = pl.Trainer(logger=False)
-
-    dataset = grapheme_to_phoneme.get_dataset(
-        [pathlib.Path(wav_file) for wav_file in voicebank_wav_files]
-    )
 
     predictions = trainer.predict(model, dataloaders=dataset, return_predictions=True)
 
@@ -111,11 +105,8 @@ def main(voicebank_dir_str: str):
 
     if generate_vcv_oto_ini_flag:
         otoini = utaupy.otoini.OtoIni()
-        with tqdm.tqdm(total=len(voicebank_wav_files)) as pbar:
-            for wav_file in voicebank_wav_files:
-                wav_path = pathlib.Path(wav_file)
-                words = wav_path.stem[1:]
-                graphemes = split_kana_combinations(words)
+        with tqdm.tqdm(total=len(predictions)) as pbar:
+            for wav_path, _, _, _, _, word_seq, _ in predictions:
                 label = utaupy.label.load(
                     str(
                         wav_path.parent
@@ -128,43 +119,35 @@ def main(voicebank_dir_str: str):
                 phonemes: list[utaupy.label.Phoneme] = [
                     phoneme for phoneme in label if phoneme.symbol not in ["SP", "AP"]
                 ]
-                phoneme_like_grapheme_list: list[list[utaupy.label.Phoneme]] = []
-                # consonant_flag = False
-                # for phoneme in phonemes:
-                #     if phoneme.symbol in ["a", "i", "u", "e", "o", "N"]:
-                #         if consonant_flag:
-                #             phoneme_like_grapheme_list[-1].append(phoneme)
-                #         else:
-                #             phoneme_like_grapheme_list.append([phoneme])
-                #         consonant_flag = False
-                #     else:
-                #         phoneme_like_grapheme_list.append([phoneme])
-                #         consonant_flag = True
+                aligned_graphemes = []
                 index = 0
-                for grapheme in graphemes:
-                    ph_raw = PyOpenJTalkG2P.detach_y(pyopenjtalk.g2p(grapheme))
-                    if not ph_raw:
-                        warnings.warn(
-                            f"Grapheme {grapheme} is not in the dictionary. Ignored."
-                        )
+                previous_phone = None
+                for grapheme in word_seq:
+                    if grapheme == "BND":
+                        previous_phone = None
+                    if grapheme in {"SP", "AP", "BND"}:
                         continue
-                    phones = ph_raw.split(" ")
-                    phoneme_like_grapheme_list.append(
-                        phonemes[index : index + len(phones)]
-                    )
+                    phones = grapheme_to_phoneme.dictionary[grapheme]
+                    group = phonemes[index : index + len(phones)]
+                    if [phone.symbol for phone in group] != phones:
+                        break
+                    aligned_graphemes.append((grapheme, group, previous_phone))
+                    previous_phone = group[-1]
                     index += len(phones)
+                if index != len(phonemes) or len(aligned_graphemes) != sum(
+                    word not in {"SP", "AP", "BND"} for word in word_seq
+                ):
+                    warnings.warn(f"Word and phone labels do not match for {wav_path}.")
+                    pbar.update(1)
+                    continue
                 time_order_ratio = 10 ** (-4)
                 aliases = []
-                for i, (grapheme, phoneme_like_grapheme) in enumerate(
-                    zip(graphemes, phoneme_like_grapheme_list)
-                ):
-                    if len(phoneme_like_grapheme) == 0:
-                        pass
-                    elif len(phoneme_like_grapheme) == 1:
+                for grapheme, phoneme_like_grapheme, previous_phone in aligned_graphemes:
+                    if len(phoneme_like_grapheme) == 1:
                         alias = (
                             f"- {grapheme}"
-                            if i == 0
-                            else f"{phoneme_like_grapheme_list[i - 1][-1].symbol.lower()} {grapheme}"
+                            if previous_phone is None
+                            else f"{previous_phone.symbol.lower()} {grapheme}"
                         )
                         if alias in aliases:
                             if duplicate_alias_numbering:
@@ -181,12 +164,12 @@ def main(voicebank_dir_str: str):
                         oto.alias = alias
                         oto.offset = (
                             phoneme_like_grapheme[0].start * time_order_ratio
-                            if i == 0
+                            if previous_phone is None
                             else (
                                 phoneme_like_grapheme[0].start
                                 - (
-                                    phoneme_like_grapheme_list[i - 1][-1].end
-                                    - phoneme_like_grapheme_list[i - 1][-1].start
+                                    previous_phone.end
+                                    - previous_phone.start
                                 )
                                 * 0.2
                             )
@@ -194,7 +177,7 @@ def main(voicebank_dir_str: str):
                         )
                         oto.overlap = (
                             0.0
-                            if i == 0
+                            if previous_phone is None
                             else (
                                 phoneme_like_grapheme[0].start * time_order_ratio
                                 - oto.offset
@@ -203,7 +186,7 @@ def main(voicebank_dir_str: str):
                         )
                         oto.preutterance = (
                             0.0
-                            if i == 0
+                            if previous_phone is None
                             else phoneme_like_grapheme[0].start * time_order_ratio
                             - oto.offset
                         )
@@ -236,8 +219,8 @@ def main(voicebank_dir_str: str):
                     elif len(phoneme_like_grapheme) == 2:
                         alias = (
                             f"- {grapheme}"
-                            if i == 0
-                            else f"{phoneme_like_grapheme_list[i - 1][-1].symbol.lower()} {grapheme}"
+                            if previous_phone is None
+                            else f"{previous_phone.symbol.lower()} {grapheme}"
                         )
                         if alias in aliases:
                             if duplicate_alias_numbering:
@@ -254,12 +237,12 @@ def main(voicebank_dir_str: str):
                         oto.alias = alias
                         oto.offset = (
                             phoneme_like_grapheme[0].start * time_order_ratio
-                            if i == 0
+                            if previous_phone is None
                             else (
                                 phoneme_like_grapheme[0].start
                                 - (
-                                    phoneme_like_grapheme_list[i - 1][-1].end
-                                    - phoneme_like_grapheme_list[i - 1][-1].start
+                                    previous_phone.end
+                                    - previous_phone.start
                                 )
                                 * 0.2
                             )
@@ -267,7 +250,7 @@ def main(voicebank_dir_str: str):
                         )
                         oto.overlap = (
                             0.0
-                            if i == 0
+                            if previous_phone is None
                             else (
                                 phoneme_like_grapheme[1].start * time_order_ratio
                                 - oto.offset
@@ -307,8 +290,8 @@ def main(voicebank_dir_str: str):
                     else:
                         alias = (
                             f"- {grapheme}"
-                            if i == 0
-                            else f"{phoneme_like_grapheme_list[i - 1][-1].symbol.lower()} {grapheme}"
+                            if previous_phone is None
+                            else f"{previous_phone.symbol.lower()} {grapheme}"
                         )
                         if alias in aliases:
                             if duplicate_alias_numbering:
@@ -325,12 +308,12 @@ def main(voicebank_dir_str: str):
                         oto.alias = alias
                         oto.offset = (
                             phoneme_like_grapheme[0].start * time_order_ratio
-                            if i == 0
+                            if previous_phone is None
                             else (
                                 phoneme_like_grapheme[0].start
                                 - (
-                                    phoneme_like_grapheme_list[i - 1][-1].end
-                                    - phoneme_like_grapheme_list[i - 1][-1].start
+                                    previous_phone.end
+                                    - previous_phone.start
                                 )
                                 * 0.2
                             )
@@ -338,7 +321,7 @@ def main(voicebank_dir_str: str):
                         )
                         oto.overlap = (
                             0.0
-                            if i == 0
+                            if previous_phone is None
                             else (
                                 phoneme_like_grapheme[1].start * time_order_ratio
                                 - oto.offset

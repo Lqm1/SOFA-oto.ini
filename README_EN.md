@@ -27,7 +27,7 @@ SOFA Oto.ini extracts graphemes (kana) from UTAU voicebank filenames and perform
 ## Features
 
 - **Grapheme Extraction:**
-  Extracts target graphemes from voice file names and generates corresponding text files.
+  Extracts graphemes from voice file names and generates SOFA input `.lab` files.
 
 - **g2p Conversion (PyOpenJTalk):**
   Generates phoneme sequences from the extracted text using PyOpenJTalk.
@@ -111,10 +111,10 @@ Directory structure:
    During execution, the following phases will be processed:
 
    - **Phase 1:**
-     Extracts graphemes from voice file names and generates a text file.
+     Generates a kana transcription from the WAV filename when there is no matching `.lab` file.
 
    - **Phase 2:**
-     Performs g2p conversion using PyOpenJTalk and estimates labels using the SOFA module.
+     Passes the `.lab` files and a PyOpenJTalk pronunciation dictionary to SOFA's Dictionary G2P, then writes the estimated HTK labels to `htk/phones` and `htk/words`.
 
    - **Phase 3:**
      Generates an `oto.ini` file (e.g., `oto-SOFAEstimation.ini`) based on the estimated label information.
@@ -125,6 +125,9 @@ Directory structure:
 
 - **Input Files:**
   The specified directory must contain `.wav` files. Ensure that filenames follow appropriate naming conventions, as they are essential for grapheme extraction.
+
+- **Input .lab files:**
+  To specify the kana to align, edit the `.lab` file alongside the WAV of the same name. Use one UTF-8 line with kana separated by single spaces. Mark a phrase boundary with `SP`, as in `きゃ SP あ`. When SOFA emits `BND`, the next VCV alias starts a new phrase, for example `- あ`. The input `.lab` is reused on subsequent runs.
 
 - **Dependencies:**
   This project relies on multiple external packages. If installation issues occur, check the Python version and package settings.
